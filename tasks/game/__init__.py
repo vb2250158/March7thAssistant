@@ -230,7 +230,8 @@ def start_game():
                 continue
             # Recognizing the title/login screen only proves the window is
             # readable. Reuse native navigation before reporting startup done.
-            screen.change_to("主界面")
+            # The navigation API accepts stable IDs, not display names.
+            screen.change_to("main")
             return
         except CloudGameLoginTimeoutError:
             raise

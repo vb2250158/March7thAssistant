@@ -1,5 +1,7 @@
 """Execute game startup with fake controllers, without importing GUI/OCR services."""
 import ast
+from collections import deque
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -38,7 +40,7 @@ def load_startup(*, observed=True, navigation_error=None):
 def test_recognized_title_page_is_navigated_to_home_before_success():
     game, controller, screen, log = load_startup()
     game["start"]()
-    screen.change_to.assert_called_once_with("主界面")
+    screen.change_to.assert_called_once_with("main")
     controller.stop_game.assert_not_called()
     assert log.hr.call_args_list[-1].args == ("完成", 2)
 
@@ -66,7 +68,7 @@ def test_transient_unknown_screen_recovers_without_extra_restarts():
     screen.get_current_screen.side_effect = [False, True]
     game["start_game"]()
     assert controller.stop_game.call_count == 1
-    screen.change_to.assert_called_once_with("主界面")
+    screen.change_to.assert_called_once_with("main")
 
 
 def test_login_handoff_exception_preserves_client_and_does_not_retry():
@@ -76,3 +78,38 @@ def test_login_handoff_exception_preserves_client_and_does_not_retry():
         game["start_game"]()
     controller.stop_game.assert_not_called()
     assert controller.switch_to_game.call_count == 1
+
+
+@pytest.mark.parametrize("initial_screen", ["main", "click_enter"])
+def test_startup_uses_native_navigation_ids_with_real_screen_graph(initial_screen):
+    root = Path(__file__).resolve().parents[2]
+    source = root / "module/screen/screen.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    screen_class = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                        and node.name == "Screen")
+    # Execute the real navigation methods and graph, replacing only screenshot
+    # acquisition and physical actions. A display name must fail this contract.
+    methods = [node for node in screen_class.body if isinstance(node, ast.FunctionDef)
+               and node.name in {"find_shortest_path", "get_name", "change_to", "_navigate_through_path", "log_and_raise"}]
+    contract_class = ast.ClassDef(name="NativeNavigation", bases=[], keywords=[], body=methods,
+                                 decorator_list=[])
+    namespace = {"deque": deque, "green": lambda value: value,
+                 "cfg": SimpleNamespace(cloud_game_enable=False)}
+    module = ast.fix_missing_locations(ast.Module(body=[contract_class], type_ignores=[]))
+    exec(compile(module, str(source), "exec"), namespace)
+    navigation = namespace["NativeNavigation"]()
+    definitions = json.loads((root / "assets/config/screens.json").read_text(encoding="utf-8"))
+    navigation.screen_map = {row["id"]: row for row in definitions}
+    navigation.current_screen = initial_screen
+    navigation.get_current_screen = Mock(return_value=True)
+    navigation.ensure_current_screen_is_clean = Mock()
+    navigation.logger = Mock()
+    navigation._switch_screen = Mock()
+    game, controller, _, log = load_startup()
+    game["screen"] = navigation
+    game["start"]()
+    assert navigation.current_screen == "main"
+    controller.stop_game.assert_not_called()
+    assert log.hr.call_args_list[-1].args == ("完成", 2)
+    if initial_screen != "main":
+        assert navigation._switch_screen.call_count > 0
