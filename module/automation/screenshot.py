@@ -189,20 +189,11 @@ class Screenshot:
                     screenshot = None
 
             if screenshot is None:
-                # import pyautogui
-
-                # all_screens = cfg.all_screens
-                # if all_screens:
-                #     offset_x, offset_y = Screenshot.get_virtual_screen_offset()
-                # else:
-                #     offset_x, offset_y = 0, 0
-
-                # screenshot = pyautogui.screenshot(region=(
-                #     int(left + width * crop[0] + offset_x),
-                #     int(top + height * crop[1] + offset_y),
-                #     int(width * crop[2]),
-                #     int(height * crop[3])
-                # ), allScreens=all_screens)
+                # MSS reads desktop pixels, not the HWND. A failed background
+                # capture must not turn an occluding launcher into game input.
+                import win32gui
+                if win32gui.IsIconic(window._hWnd) or win32gui.GetForegroundWindow() != window._hWnd:
+                    return False
 
                 capture_left = int(left + width * crop[0])
                 capture_top = int(top + height * crop[1])
@@ -218,6 +209,9 @@ class Screenshot:
                 try:
                     screenshot = Screenshot.capture_screen_with_mss(monitor)
                 except Exception:
+                    return False
+                # Discard the frame if focus changed while the grab ran.
+                if win32gui.GetForegroundWindow() != window._hWnd or win32gui.IsIconic(window._hWnd):
                     return False
 
             real_width, _ = Screenshot.get_window_real_resolution(window)
