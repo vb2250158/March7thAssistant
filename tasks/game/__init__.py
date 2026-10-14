@@ -228,7 +228,10 @@ def start_game():
                 else:
                     starrail.stop_game()
                 continue
-            break
+            # Recognizing the title/login screen only proves the window is
+            # readable. Reuse native navigation before reporting startup done.
+            screen.change_to("主界面")
+            return
         except CloudGameLoginTimeoutError:
             raise
         except Exception as e:
@@ -243,6 +246,10 @@ def start_game():
                     update_via_launcher()
             if retry == MAX_RETRY - 1:
                 raise  # 如果是最后一次尝试，则重新抛出异常
+
+    # The recognition-timeout branch continues without raising inside the
+    # loop. Exhaustion must not fall through to start()'s completion marker.
+    raise TimeoutError("获取当前界面超时")
 
 
 def stop(detect_loop=False):
