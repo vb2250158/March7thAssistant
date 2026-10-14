@@ -80,8 +80,7 @@ def test_login_handoff_exception_preserves_client_and_does_not_retry():
     assert controller.switch_to_game.call_count == 1
 
 
-@pytest.mark.parametrize("initial_screen", ["main", "click_enter"])
-def test_startup_uses_native_navigation_ids_with_real_screen_graph(initial_screen):
+def load_native_navigation(initial_screen):
     root = Path(__file__).resolve().parents[2]
     source = root / "module/screen/screen.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
@@ -105,6 +104,12 @@ def test_startup_uses_native_navigation_ids_with_real_screen_graph(initial_scree
     navigation.ensure_current_screen_is_clean = Mock()
     navigation.logger = Mock()
     navigation._switch_screen = Mock()
+    return navigation
+
+
+@pytest.mark.parametrize("initial_screen", ["main", "click_enter", "menu"])
+def test_startup_uses_native_navigation_ids_with_real_screen_graph(initial_screen):
+    navigation = load_native_navigation(initial_screen)
     game, controller, _, log = load_startup()
     game["screen"] = navigation
     game["start"]()
@@ -113,3 +118,13 @@ def test_startup_uses_native_navigation_ids_with_real_screen_graph(initial_scree
     assert log.hr.call_args_list[-1].args == ("完成", 2)
     if initial_screen != "main":
         assert navigation._switch_screen.call_count > 0
+
+
+def test_native_navigation_rejects_the_registered_display_name_as_target_id():
+    navigation = load_native_navigation("menu")
+    display_name = navigation.screen_map["main"]["name"]
+    assert display_name not in navigation.screen_map
+    with pytest.raises(KeyError):
+        navigation.change_to(display_name)
+    assert navigation.current_screen == "menu"
+    navigation._switch_screen.assert_not_called()
