@@ -116,6 +116,7 @@ class WeeklyRelicCleanup:
 
     @staticmethod
     def run():
+        Relicset.assert_dismantle_policy()
         """Drain bounded 500-item batches; never complete on an uncertain UI."""
         smart_discard = cfg.get_value("weekly_relic_smart_discard_enable", False)
         log.hr("每周清理遗器", 2)

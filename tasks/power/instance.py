@@ -15,7 +15,10 @@ import re
 
 class Instance:
     @staticmethod
-    def run(instance_type, instance_name, attempts_per_run, runs, from_failure=False, runs_completed=0):
+    def run(instance_type, instance_name, attempts_per_run, runs, from_failure=False, runs_completed=0, *, bounded=False):
+        if bounded and (instance_type != "拟造花萼（金）" or type(attempts_per_run) is not int
+                        or not 1 <= attempts_per_run <= 3 or runs != 1 or from_failure or runs_completed):
+            raise ValueError("有界挑战仅允许一次金色花萼调用，次数1至3")
         if not Instance.validate_instance(instance_type, instance_name):
             return False
 
@@ -35,12 +38,12 @@ class Instance:
         if not Instance.prepare_instance(instance_type, instance_name):
             return False
 
-        if not Instance.start_instance(instance_type, attempts_per_run):
+        if not Instance.start_instance(instance_type, attempts_per_run, **({"bounded": True} if bounded else {})):
             return False
 
         try:
             for i in range(runs_completed, runs):
-                fight_result = Instance.wait_fight(i + 1)
+                fight_result = Instance.wait_fight(i + 1, **({"bounded": True} if bounded else {}))
 
                 # 如果战斗失败则重新运行, 并记录成功运行次数
                 if not fight_result:
@@ -196,7 +199,10 @@ class Instance:
         return True
 
     @staticmethod
-    def start_instance(instance_type, attempts_per_run):
+    def start_instance(instance_type, attempts_per_run, *, bounded=False):
+        if bounded and (instance_type != "拟造花萼（金）" or type(attempts_per_run) is not int
+                        or not 1 <= attempts_per_run <= 3):
+            raise ValueError("有界开始挑战范围无效")
 
         if "饰品提取" in instance_type:
             time.sleep(1)
@@ -271,6 +277,7 @@ class Instance:
                 # 检测遗器背包已满的提示
                 for _ in range(5):  # 连续快速检测5次
                     if auto.find_element("背包内遗器持有数量已达上限", "text", max_retries=1, include=True, threshold=0.7):
+                        Relicset.assert_dismantle_policy()
                         log.info("检测到背包内遗器已满，准备进行分解")
                         auto.click_element("./assets/images/zh_CN/base/confirm.png", "image", 0.9)
                         time.sleep(0.5)
@@ -319,6 +326,9 @@ class Instance:
                     screen.wait_for_screen_change('main')
                     return False
         else:
+            if bounded:
+                if not Instance.set_bounded_challenge_count(attempts_per_run):
+                    return False
             if "拟造花萼" in instance_type or "凝滞虚影" in instance_type or "侵蚀隧洞" in instance_type or "历战余响" in instance_type:
                 # 选择挑战次数
                 # challenges_count_max = {
@@ -328,7 +338,7 @@ class Instance:
                 #     "侵蚀隧洞": 6
                 #     # "历战余响": 3
                 # }
-                count = attempts_per_run - 1
+                count = 0 if bounded else attempts_per_run - 1
                 # if not 0 <= count <= challenge_count_max - 1:
                 #     Base.send_notification_with_screenshot(cfg.notify_template['InstanceNotCompleted'].format(error="连续挑战次数错误"))
                 #     return False
@@ -354,6 +364,7 @@ class Instance:
                     if "侵蚀隧洞" in instance_type or "历战余响" in instance_type:
                         for _ in range(5):  # 连续快速检测5次
                             if auto.find_element("背包内遗器持有数量已达上限", "text", max_retries=1, include=True, threshold=0.7):
+                                Relicset.assert_dismantle_policy()
                                 log.info("检测到背包内遗器已满，准备进行分解")
                                 auto.click_element("./assets/images/zh_CN/base/confirm.png", "image", 0.9)
                                 time.sleep(0.5)
@@ -411,7 +422,7 @@ class Instance:
         time.sleep(2)
 
     @staticmethod
-    def wait_fight(num, timeout=1800):
+    def wait_fight(num, timeout=1800, *, bounded=False):
         log.info("进入战斗")
         time.sleep(5)
 
@@ -443,6 +454,9 @@ class Instance:
             # 每次战斗检测循环中进行多次快速检测
             for _ in range(3):
                 if auto.find_element("背包内遗器持有数量已达上限", "text", max_retries=1, include=True, threshold=0.7):
+                    if bounded:
+                        raise RuntimeError("有界挑战遇到背包已满；禁止确认、分解和重试")
+                    Relicset.assert_dismantle_policy()
                     log.info("检测到背包内遗器已满，准备进行分解")
                     auto.click_element("./assets/images/zh_CN/base/confirm.png", "image", 0.9)
                     time.sleep(0.5)
@@ -467,6 +481,36 @@ class Instance:
 
         log.error("战斗超时")
         raise RuntimeError("战斗超时")
+
+    @staticmethod
+    def set_bounded_challenge_count(target):
+        """Never infer that the UI starts at one, nor repair unreadable digits.
+
+        Only increment an explicitly read smaller value. A larger value stops:
+        there is no audited decrement control in the official asset set. The
+        strict labelled OCR can fail closed on uncalibrated layouts.
+        """
+        crop = (1174 / 1920, 775 / 1080, 738 / 1920, 174 / 1080)
+
+        def read_count():
+            text = auto.get_single_line_text(crop=crop, max_retries=1)
+            match = re.fullmatch(r"(?:连续)?挑战次数[:：]?\s*([1-9]|1[0-9]|2[0-4])", str(text).strip())
+            return int(match[1]) if match else None
+
+        current = read_count()
+        if current is None or current > target:
+            log.warning("有界挑战次数不可证明或超过目标；停止且不开始挑战")
+            return False
+        for expected in range(current + 1, target + 1):
+            button = auto.find_element("./assets/images/screen/guide/plus.png", "image", 0.8,
+                                       max_retries=1, crop=crop)
+            if not button:
+                return False
+            auto.click_element_with_pos(button)
+            time.sleep(0.5)
+            if read_count() != expected:
+                return False
+        return read_count() == target
 
     @staticmethod
     def get_current_instance_name(instance_type):

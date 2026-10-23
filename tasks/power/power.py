@@ -27,9 +27,9 @@ class Power:
             raise ValueError("有界体力计划格式错误")
         instance_type, instance_name, count = row
         if (instance_type != "拟造花萼（金）" or type(count) is not int
-                or not 1 <= count <= 24 or not isinstance(instance_name, str)
+                or not 1 <= count <= 3 or not isinstance(instance_name, str)
                 or instance_name not in ("回忆之蕾", "以太之蕾", "藏珍之蕾")):
-            raise ValueError("有界体力计划仅支持1至24次已命名的金色花萼")
+            raise ValueError("有界体力计划仅支持1至3次已命名的金色花萼")
         if any(cfg.get_value(key, False) is not False for key in
                ("use_fuel", "use_reserved_trailblaze_power", "merge_immersifier")):
             raise ValueError("有界体力计划禁止补充体力或合成沉浸器")
@@ -193,7 +193,7 @@ class Power:
             "历战余响": 3
         }
         instance_power_min = instances_power[instance_type]
-        attempts_per_run = cfg.instance_names_challenge_count[instance_type]
+        attempts_per_run = planned_attempts if not retry_failures else cfg.instance_names_challenge_count[instance_type]
         if not 0 < attempts_per_run <= attempts_per_run_max[instance_type]:
             attempts_per_run = attempts_per_run_max[instance_type]
             log.warning(f"{instance_type} 挑战次数设置错误，已自动调整为 {attempts_per_run}")
@@ -239,6 +239,11 @@ class Power:
             if attempts == 0:
                 log.info(f"开拓力 < {instance_power_min}")
                 break
+
+            if not retry_failures and attempts < planned_attempts:
+                # Partial spending creates another recovery problem. Manager
+                # waits for natural recovery, then obtains fresh observations.
+                raise RuntimeError("有界体力计划未完成：自然开拓力不足，未进入副本")
             
             if planned_attempts - executed_attempts > 0:
                 attempts = min(attempts, planned_attempts - executed_attempts)
@@ -252,7 +257,8 @@ class Power:
             
             full_runs = attempts // attempts_per_run
             if full_runs >= 1:
-                result = Instance.run(instance_type, instance_name, attempts_per_run, full_runs)
+                result = Instance.run(instance_type, instance_name, attempts_per_run, full_runs,
+                                      **({"bounded": True} if not retry_failures else {}))
                 if result == True:
                     executed_attempts += full_runs * attempts_per_run
                 else:
@@ -264,7 +270,8 @@ class Power:
 
             remain_attempts = attempts % attempts_per_run
             if remain_attempts >= 1:
-                result = Instance.run(instance_type, instance_name, remain_attempts, 1)
+                result = Instance.run(instance_type, instance_name, remain_attempts, 1,
+                                      **({"bounded": True} if not retry_failures else {}))
                 if result == True:
                     executed_attempts += remain_attempts
                 else:

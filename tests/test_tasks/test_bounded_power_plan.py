@@ -19,7 +19,7 @@ class BoundedPlanTests(unittest.TestCase):
         cfg.get_value=lambda key,default=None:getattr(cfg,key,default)
         cfg.set_value=lambda key,value:setattr(cfg,key,value)
         state={'power':power,'calls':[],'reads':0}
-        def run(kind,name,attempts,runs):
+        def run(kind,name,attempts,runs,**kwargs):
             state['calls'].append((attempts,runs))
             # Conservatively model lost observations after consumption. A failed
             # return cannot be assumed to mean no battle consumed resources.
@@ -45,7 +45,7 @@ class BoundedPlanTests(unittest.TestCase):
                 self.assertEqual(cfg.power_plan,[])
 
     def test_single_and_largest_supported_plan_are_bounded(self):
-        for count in (1,12,24):
+        for count in (1,2,3):
             with self.subTest(count=count):
                 power,_,state=self.load(power=300,count=count)
                 power.run_plan_only()
@@ -75,7 +75,7 @@ class BoundedPlanTests(unittest.TestCase):
                     self.assertEqual(state['calls'],[])
 
     def test_bad_count_cannot_start(self):
-        for count in (0,-1,25,True,3.0,'3'):
+        for count in (0,-1,4,12,24,25,True,3.0,'3'):
             with self.subTest(count=count):
                 power,_,state=self.load(count=count)
                 with self.assertRaises(ValueError):power.run_plan_only()

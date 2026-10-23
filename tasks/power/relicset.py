@@ -2,9 +2,15 @@ from module.automation import auto
 from module.screen import screen
 from module.logger import log
 import time
+import os
 
 
 class Relicset:
+    @staticmethod
+    def assert_dismantle_policy():
+        """Public process option used by controllers with a no-dismantle contract."""
+        if os.environ.get('MARCH7TH_FORBID_DISMANTLE') == '1':
+            raise PermissionError('当前进程禁止遗器分解；停止并保留现场')
     ENTER_BREAK_IMAGE = "./assets/images/zh_CN/relicset/enter_break.png"
     SCREEN_IMAGE = "./assets/images/zh_CN/relicset/screen.png"
     SELECT_IMAGE = "./assets/images/zh_CN/relicset/select.png"
@@ -21,6 +27,7 @@ class Relicset:
           True  - 成功分解了遗器
           False - 未找到可分解的遗器（背包内无低星遗器）或流程出错
         """
+        Relicset.assert_dismantle_policy()
         log.hr("准备分解四星及以下遗器", 2)
 
         # 切换到遗器分解界面
@@ -63,6 +70,7 @@ class Relicset:
 
     @staticmethod
     def start_break_down_relicset(use_ocr=False):
+        Relicset.assert_dismantle_policy()
         if use_ocr:
             # The weekly cleanup uses OCR for text controls; legacy callers keep
             # their original image matching behavior.

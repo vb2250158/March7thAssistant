@@ -19,6 +19,8 @@ AVAILABLE_TASKS = {
     "daily_status": "每日实训奖励状态查看（只读）",
     "power": "清体力",
     "power_plan": "仅执行有界体力计划",
+    "goal_status": "仅读取同日目标与开拓力",
+    "daily_goal_only": "仅核验实训目标并领取已完成项",
     "game_update": "更新游戏",
     "game_pre_download": "预下载游戏",
     "app_update": "更新三月七小助手",

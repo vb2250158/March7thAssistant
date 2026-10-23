@@ -154,7 +154,7 @@ import tasks.version as version
 import tasks.version.app_update as app_update_task
 
 from tasks.daily.daily import Daily
-from tasks.reward.quest_status import inspect_daily_reward_status
+from tasks.reward.quest_status import inspect_daily_reward_status, inspect_goal_status, run_goal_only
 from tasks.daily.fight import Fight
 from tasks.power.power import Power
 from tasks.weekly.universe import Universe
@@ -248,6 +248,8 @@ def run_sub_task(action):
         "routine": Daily.routine,
         "daily": lambda: (Daily.run(), reward.start()),
         "daily_status": inspect_daily_reward_status,
+        "goal_status": inspect_goal_status,
+        "daily_goal_only": run_goal_only,
         "power": Power.run,
         "power_plan": Power.run_plan_only,
         "currencywars": lambda: currencywars(),
@@ -349,7 +351,7 @@ def main(action=None, no_run_immediately=False, workflow_name=None, workflow_ste
         run_main_actions(no_run_immediately)
 
     # 子任务
-    elif action in ["routine", "daily", "daily_status", "power", "power_plan", "currencywars", "currencywarsloop", "currencywarstemp", "divergent", "divergentloop", "divergenttemp", "fight", "universe", "forgottenhall", "purefiction", "apocalyptic", "redemption", "screen_test"]:
+    elif action in ["routine", "daily", "daily_status", "power", "power_plan", "goal_status", "daily_goal_only", "currencywars", "currencywarsloop", "currencywarstemp", "divergent", "divergentloop", "divergenttemp", "fight", "universe", "forgottenhall", "purefiction", "apocalyptic", "redemption", "screen_test"]:
         run_sub_task(action)
 
     # 子任务 原生图形界面
