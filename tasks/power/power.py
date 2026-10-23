@@ -11,6 +11,39 @@ import time
 
 class Power:
     @staticmethod
+    def run_plan_only():
+        """Run one explicit gold-calyx plan without a fallback or uncertain retry.
+
+        This command consumes ordinary power only. Its per-invocation ceiling is
+        the requested challenge count, even if a battle outcome is unknown.
+        Daily budgets and whether a new invocation is allowed remain the caller's
+        responsibility; this command never treats an old plan as a resume token.
+        """
+        plan = cfg.get_value("power_plan", [])
+        if not isinstance(plan, list) or len(plan) != 1:
+            raise ValueError("有界体力计划必须且只能包含一个副本")
+        row = plan[0]
+        if not isinstance(row, (list, tuple)) or len(row) != 3:
+            raise ValueError("有界体力计划格式错误")
+        instance_type, instance_name, count = row
+        if (instance_type != "拟造花萼（金）" or type(count) is not int
+                or not 1 <= count <= 24 or not isinstance(instance_name, str)
+                or instance_name not in ("回忆之蕾", "以太之蕾", "藏珍之蕾")):
+            raise ValueError("有界体力计划仅支持1至24次已命名的金色花萼")
+        if any(cfg.get_value(key, False) is not False for key in
+               ("use_fuel", "use_reserved_trailblaze_power", "merge_immersifier")):
+            raise ValueError("有界体力计划禁止补充体力或合成沉浸器")
+        log.hr("开始执行有界体力计划", 0)
+        executed = Power.process(instance_type, instance_name, planned_attempts=count,
+                                 retry_failures=False)
+        if executed != count:
+            raise RuntimeError("有界体力计划未完成；需重新核实资源与结果，禁止自动重放")
+        if not cfg.get_value("power_plan_keep", False):
+            cfg.set_value("power_plan", [])
+        log.hr("完成", 2)
+        return True
+
+    @staticmethod
     def run(skip_weekly_cleanup=False):
         if not skip_weekly_cleanup:
             Power.run_weekly_relic_cleanup()
@@ -142,7 +175,7 @@ class Power:
             Power.merge("immersifier")
 
     @staticmethod
-    def process(instance_type: str, instance_name: str, planned_attempts: int = 0, immersifier_only: bool = False):
+    def process(instance_type: str, instance_name: str, planned_attempts: int = 0, immersifier_only: bool = False, retry_failures: bool = True):
         instances_power = {
             "拟造花萼（金）": 10,
             "拟造花萼（赤）": 10,
@@ -223,6 +256,8 @@ class Power:
                 if result == True:
                     executed_attempts += full_runs * attempts_per_run
                 else:
+                    if not retry_failures:
+                        raise RuntimeError("有界体力计划副本结果未确认；停止且不重试")
                     failed_runs += 1
                     log.error(f"检测到该次副本未正常运行，重试：{failed_runs}/{FAILED_LIMIT}")
                     continue
@@ -233,6 +268,8 @@ class Power:
                 if result == True:
                     executed_attempts += remain_attempts
                 else:
+                    if not retry_failures:
+                        raise RuntimeError("有界体力计划副本结果未确认；停止且不重试")
                     failed_runs += 1
                     log.error(f"检测到该次副本未正常运行，重试：{failed_runs}/{FAILED_LIMIT}")
                     continue

@@ -249,6 +249,7 @@ def run_sub_task(action):
         "daily": lambda: (Daily.run(), reward.start()),
         "daily_status": inspect_daily_reward_status,
         "power": Power.run,
+        "power_plan": Power.run_plan_only,
         "currencywars": lambda: currencywars(),
         "currencywarsloop": lambda: currencywars("loop"),
         "currencywarstemp": lambda: currencywars("temp"),
@@ -348,7 +349,7 @@ def main(action=None, no_run_immediately=False, workflow_name=None, workflow_ste
         run_main_actions(no_run_immediately)
 
     # 子任务
-    elif action in ["routine", "daily", "daily_status", "power", "currencywars", "currencywarsloop", "currencywarstemp", "divergent", "divergentloop", "divergenttemp", "fight", "universe", "forgottenhall", "purefiction", "apocalyptic", "redemption", "screen_test"]:
+    elif action in ["routine", "daily", "daily_status", "power", "power_plan", "currencywars", "currencywarsloop", "currencywarstemp", "divergent", "divergentloop", "divergenttemp", "fight", "universe", "forgottenhall", "purefiction", "apocalyptic", "redemption", "screen_test"]:
         run_sub_task(action)
 
     # 子任务 原生图形界面
