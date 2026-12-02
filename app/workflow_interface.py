@@ -36,12 +36,15 @@ from qfluentwidgets import (
     ScrollArea,
     SubtitleLabel,
     TreeWidget,
-    SpinBox,
-    DoubleSpinBox,
     CheckBox
 )
 
+from app.common.mascot import Mascot
+from app.components.ascii_spin_box import AsciiSpinBox, AsciiDoubleSpinBox
+from app.components.mascot_dialog import add_mascot
+
 import tasks.tool as tool
+from module.config import cfg
 from module.localization import tr
 from module.game import get_game_controller
 from module.workflow import (
@@ -53,6 +56,7 @@ from module.workflow import (
     duplicate_workflow_name,
     export_workflow_to_zip,
     format_point_expression,
+    format_workflow_task_name,
     get_asset_directory,
     get_current_workflow_name,
     get_switchable_screen_name,
@@ -219,27 +223,27 @@ class StepEditDialog(QDialog):
         self.screenTargetCombo = ComboBox(self)
         self.cropEdit = LineEdit(self)
         self.cropEdit.setPlaceholderText(tr("留空表示全屏，例如 (100 / 1920, 200 / 1080, 300 / 1920, 120 / 1080)"))
-        self.thresholdSpin = DoubleSpinBox(self)
+        self.thresholdSpin = AsciiDoubleSpinBox(self)
         self.thresholdSpin.setRange(0.0, 1.0)
         self.thresholdSpin.setDecimals(2)
         self.thresholdSpin.setSingleStep(0.05)
-        self.maxRetriesSpin = SpinBox(self)
+        self.maxRetriesSpin = AsciiSpinBox(self)
         self.maxRetriesSpin.setRange(1, 99)
-        self.secondsSpin = DoubleSpinBox(self)
+        self.secondsSpin = AsciiDoubleSpinBox(self)
         self.secondsSpin.setRange(0.0, 3600.0)
         self.secondsSpin.setDecimals(1)
         self.secondsSpin.setSingleStep(0.5)
-        self.countSpin = SpinBox(self)
+        self.countSpin = AsciiSpinBox(self)
         self.countSpin.setRange(0, 9999)
         self.countSpin.setSpecialValueText(tr("无限"))
-        self.maxIterationsSpin = SpinBox(self)
+        self.maxIterationsSpin = AsciiSpinBox(self)
         self.maxIterationsSpin.setRange(0, 9999)
         self.maxIterationsSpin.setSpecialValueText(tr("无限"))
         self.includeCheck = CheckBox(tr("使用包含匹配"), self)
         self.withScreenshotCheck = CheckBox(tr("发送截图"), self)
         self.keyEdit = LineEdit(self)
         self.keyEdit.setPlaceholderText(tr("输入按键名，如 enter, space, a, b 等"))
-        self.keyDurationSpin = DoubleSpinBox(self)
+        self.keyDurationSpin = AsciiDoubleSpinBox(self)
         self.keyDurationSpin.setRange(0.0, 60.0)
         self.keyDurationSpin.setDecimals(2)
         self.keyDurationSpin.setSingleStep(0.1)
@@ -247,7 +251,7 @@ class StepEditDialog(QDialog):
         self.keyActionCombo.addItems([tr("点击"), tr("按下"), tr("松开")])
         self.clickActionCombo = ComboBox(self)
         self.clickActionCombo.addItems([tr("点击"), tr("按下"), tr("松开")])
-        self.pressDurationSpin = DoubleSpinBox(self)
+        self.pressDurationSpin = AsciiDoubleSpinBox(self)
         self.pressDurationSpin.setRange(0.0, 60.0)
         self.pressDurationSpin.setDecimals(2)
         self.pressDurationSpin.setSingleStep(0.1)
@@ -255,7 +259,7 @@ class StepEditDialog(QDialog):
         self.startPointEdit.setPlaceholderText(tr("例如 100 / 1920, 540 / 1080"))
         self.endPointEdit = LineEdit(self)
         self.endPointEdit.setPlaceholderText(tr("例如 900 / 1920, 540 / 1080"))
-        self.dragDurationSpin = DoubleSpinBox(self)
+        self.dragDurationSpin = AsciiDoubleSpinBox(self)
         self.dragDurationSpin.setRange(0.0, 60.0)
         self.dragDurationSpin.setDecimals(2)
         self.dragDurationSpin.setSingleStep(0.1)
@@ -597,7 +601,8 @@ class WorkflowInterface(ScrollArea):
         self.renameWorkflowButton = PushButton(FIF.EDIT, tr("重命名"), self.summaryCard)
         self.deleteWorkflowButton = PushButton(FIF.DELETE, tr("删除流程"), self.summaryCard)
         self.workflowInfoButton = PushButton(FIF.INFO, tr("流程信息"), self.summaryCard)
-        workflow_row.addWidget(QLabel(tr("当前流程"), self.summaryCard))
+        self.currentWorkflowLabel = QLabel(tr("当前流程"), self.summaryCard)
+        workflow_row.addWidget(self.currentWorkflowLabel)
         workflow_row.addWidget(self.workflowCombo, 1)
         workflow_row.addWidget(self.newWorkflowButton)
         workflow_row.addWidget(self.renameWorkflowButton)
@@ -669,6 +674,36 @@ class WorkflowInterface(ScrollArea):
         self.editorLayout.addLayout(editor_header)
         self.editorLayout.addLayout(button_row)
         self.editorLayout.addWidget(self.stepTree)
+
+    def retranslateUi(self):
+        """保留流程数据、选择、树节点及展开状态，不重新加载文件。"""
+        StyleSheet.WORKFLOW_INTERFACE.apply(self)
+        self.titleLabel.setText(tr('流程编排'))
+        self.titleLabel.adjustSize()
+        self.summaryTitle.setText(tr('像快捷指令一样拼流程') + ' ' + tr('【测试版】'))
+        self.currentWorkflowLabel.setText(tr('当前流程'))
+        self.newWorkflowButton.setText(tr('新建流程'))
+        self.renameWorkflowButton.setText(tr('重命名'))
+        self.deleteWorkflowButton.setText(tr('删除流程'))
+        self.workflowInfoButton.setText(tr('流程信息'))
+        self.runButton.setText(tr('运行流程'))
+        self.captureTemplateButton.setText(tr('采集图像模板'))
+        self.openTemplateDirButton.setText(tr('打开模板目录'))
+        self.importWorkflowButton.setText(tr('导入流程'))
+        self.exportWorkflowButton.setText(tr('导出流程'))
+        self.editorTitle.setText(tr('步骤树'))
+        self.editorHint.setText(tr('控制节点支持添加子步骤'))
+        self.addStepButton.setText(tr('添加步骤'))
+        self.addChildButton.setText(tr('添加子步骤'))
+        self.editStepButton.setText(tr('编辑步骤'))
+        self.deleteStepButton.setText(tr('删除步骤'))
+        self.moveUpButton.setText(tr('上移'))
+        self.moveDownButton.setText(tr('下移'))
+        self.stepTree.setHeaderLabels([tr('步骤'), tr('说明')])
+        for path, item in self.pathItemMap.items():
+            title, detail = summarize_step(self._step_for_path(path))
+            item.setText(0, title)
+            item.setText(1, detail or '')
 
     def _build_layout(self):
         self.titleLabel.move(36, 30)
@@ -830,21 +865,21 @@ class WorkflowInterface(ScrollArea):
         self._update_workflow_action_state()
 
     def _append_log(self, message: str):
-        log_interface = self._get_log_interface()
-        if log_interface is not None:
-            log_interface.logMessage.emit(f"{message}\n")
+        run_controller = self._get_run_controller()
+        if run_controller is not None:
+            run_controller.logMessage.emit(f"{message}\n")
 
     def _get_main_window(self):
         window = self.window()
-        if hasattr(window, 'logInterface') and hasattr(window, 'switchTo'):
+        if hasattr(window, 'runController') and hasattr(window, 'switchTo'):
             return window
         return None
 
-    def _get_log_interface(self):
+    def _get_run_controller(self):
         main_window = self._get_main_window()
         if main_window is None:
             return None
-        return getattr(main_window, 'logInterface', None)
+        return getattr(main_window, 'runController', None)
 
     def _selected_path(self):
         if not self.workflows:
@@ -960,6 +995,7 @@ class WorkflowInterface(ScrollArea):
         box = MessageBox(tr("删除流程"), tr("确认删除当前流程吗？此操作会同时删除已保存的模板图片。"), self)
         box.yesButton.setText(tr("删除"))
         box.cancelButton.setText(tr("取消"))
+        add_mascot(box, Mascot.BOX)
         if not box.exec():
             return
 
@@ -1014,6 +1050,7 @@ class WorkflowInterface(ScrollArea):
         except Exception as e:
             box = MessageBox(tr("导出失败"), str(e), self)
             box.cancelButton.hide()
+            add_mascot(box, Mascot.STARTLED)
             box.exec()
 
     def _import_workflow(self):
@@ -1027,6 +1064,7 @@ class WorkflowInterface(ScrollArea):
         except Exception as e:
             box = MessageBox(tr("导入失败"), str(e), self)
             box.cancelButton.hide()
+            add_mascot(box, Mascot.STARTLED)
             box.exec()
             return
         existing_names = {w["name"] for w in self.workflows}
@@ -1185,26 +1223,26 @@ class WorkflowInterface(ScrollArea):
         new_path = tuple(list(selected_path[:-1]) + [new_index])
         self._refresh_tree(new_path)
 
-    def _workflow_task_display_name(self, selected_path=None) -> str:
-        workflow_name = self._current_workflow()["name"]
-        if not selected_path:
-            return workflow_name
-        title, _ = summarize_step(self._step_for_path(selected_path))
-        return f"{workflow_name} - {title}"
-
     def _build_workflow_task(self, selected_path=None) -> dict:
         # 统一产出 program='workflow' 标记形态，实际命令行由 startTask 的 workflow 改写处唯一解析
-        return build_workflow_task(
-            self._current_workflow()["name"],
+        display = {
+            "workflow_name": self._current_workflow()["name"],
+            "step": copy.deepcopy(self._step_for_path(selected_path)) if selected_path else None,
+        }
+        task = build_workflow_task(
+            display["workflow_name"],
             step_path=selected_path,
-            name=f"{tr('流程编排')} - {self._workflow_task_display_name(selected_path)}",
+            name=format_workflow_task_name(display["workflow_name"], display["step"]),
         )
+        # 仅自动生成的显示名携带来源；自定义任务名不能按文字或前缀猜测。
+        task["workflow_display"] = display
+        return task
 
     def _start_workflow_execution(self, selected_path=None):
         main_window = self._get_main_window()
-        log_interface = self._get_log_interface()
+        run_controller = self._get_run_controller()
         game = get_game_controller()
-        if log_interface is not None and log_interface.isTaskRunning():
+        if run_controller is not None and run_controller.isTaskRunning():
             InfoBar.warning(
                 title=tr('任务正在运行'),
                 content=tr("请先停止当前任务后再启动新任务"),
@@ -1215,10 +1253,11 @@ class WorkflowInterface(ScrollArea):
                 parent=self,
             )
             if main_window is not None:
-                main_window.switchTo(log_interface)
+                main_window.switchTo(main_window.logInterface)
             return
 
-        if not game.is_game_running():
+        # 云游戏由任务进程连接并校验会话，不依赖桌面窗口或 GUI 进程里的 driver。
+        if not cfg.cloud_game_enable and not game.is_game_running():
             InfoBar.warning(
                 title=tr("启动游戏"),
                 content=tr("无法获取游戏窗口截图，请确认游戏窗口已打开"),
@@ -1230,7 +1269,7 @@ class WorkflowInterface(ScrollArea):
             )
             return
 
-        if not game.switch_to_game():
+        if not cfg.cloud_game_enable and not game.switch_to_game():
             InfoBar.warning(
                 title=tr("启动游戏"),
                 content=tr("无法获取游戏窗口截图，请确认游戏窗口已打开"),
@@ -1242,12 +1281,12 @@ class WorkflowInterface(ScrollArea):
             )
             return
 
-        if log_interface is None:
+        if run_controller is None:
             return
 
         if main_window is not None:
-            main_window.switchTo(log_interface)
-        log_interface.startTask(self._build_workflow_task(selected_path))
+            main_window.switchTo(main_window.logInterface)
+        run_controller.startTask(self._build_workflow_task(selected_path))
 
     def _run_current_workflow(self):
         self._start_workflow_execution()

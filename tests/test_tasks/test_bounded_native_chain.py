@@ -1,69 +1,77 @@
-"""Full real Power -> Instance -> start/wait chain; only physical IO is inert."""
-import ast
-from pathlib import Path
-import re
+"""Replay the native PC power readout, selector, start, HUD and settlement without a game window."""
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock
+
+from PIL import Image
+import pytest
 
 
-def chain(*, power=80, initial=1, outcome='success', misread=None, click_delta=1, per_run=12, forbid_dismantle=True):
+def chain(*, power=80, initial=1, outcome="success", misread=None, click_delta=1, per_run=12, forbid_dismantle=True):
+    from tasks.power import power as owner, instance, readout
+
     state = dict(power=power, selected=initial, starts=[], decomposition=0, clock=0, clicks=0)
-    cfg = SimpleNamespace(power_plan=[['拟造花萼（金）', '回忆之蕾', 3]], power_plan_keep=False,
+    cfg = SimpleNamespace(power_plan=[["拟造花萼（金）", "回忆之蕾", 3]], power_plan_keep=False,
         use_fuel=False, use_reserved_trailblaze_power=False, merge_immersifier=False,
-        instance_names_challenge_count={'拟造花萼（金）': per_run}, instance_team_enable=False,
-        tp_before_instance=False, auto_battle_detect_enable=False,
-        notify_template={'InstanceNotCompleted': '{error}', 'RelicBagFull': 'full'})
+        instance_names_challenge_count={"拟造花萼（金）": per_run}, instance_team_enable=False,
+        borrow_enable=False, auto_battle_detect_enable=False, relic_bag_cleanup_enable=True)
     cfg.get_value = lambda key, default=None: getattr(cfg, key, default)
     cfg.set_value = lambda key, value: setattr(cfg, key, value)
-    class Auto:
-        matched_text = '传送'
-        def get_single_line_text(self, *, crop, **kwargs):
-            if crop[0] == 1588 / 1920:
-                return str(state['power']) + '/300'
-            return misread if misread is not None else '挑战次数' + str(state['selected'])
-        def find_element(self, target, *args, **kwargs):
-            if target.endswith('/guide/plus.png'): return (10, 20)
-            if target.endswith('/fight/fight_again.png'): return outcome == 'success'
-            if target.endswith('/fight/fight_fail.png'): return outcome == 'failure'
-            if target == '背包内遗器持有数量已达上限': return outcome == 'bag-full'
-            if target == '回忆之蕾': return True
-            return False
-        def click_element_with_pos(self, *args, **kwargs):
-            state['selected'] += click_delta
-            state['clicks'] += 1
-        def click_element(self, target, *args, **kwargs):
-            if isinstance(target, tuple): state['selected'] = initial
-            if target == '开始挑战' or str(target).endswith('/fight/fight_again.png'):
-                state['starts'].append(state['selected'])
-                state['power'] -= state['selected'] * 10
-            return True
-        def press_key(self, *args, **kwargs): pass
-        def mouse_scroll(self, *args, **kwargs): pass
-    def now():
-        state['clock'] += 1000 if state['starts'] and outcome == 'timeout' else 1
-        return state['clock']
-    def decompose():
-        state['decomposition'] += 1
+
+    def sleep(seconds):
+        state["clock"] += seconds
+
+    def find(target, *args, **kwargs):
+        if isinstance(target, tuple):
+            if "背包内遗器持有数量已达上限" in target and outcome in ("bag-full", "disconnect"):
+                auto.matched_text = "背包内遗器持有数量已达上限" if outcome == "bag-full" else "连接中断"
+                return True
+            return "尝试重连" in target and outcome == "disconnect"
+        if target.endswith("/guide/plus.png") or target == "开始挑战":
+            return target
+        if target == instance.PAUSE:
+            state["saw_hud"] = True
+            return outcome not in ("timeout", "stale")
+        if target == instance.FIGHT_AGAIN:
+            return outcome == "stale" or (outcome == "success" and state.get("saw_hud", False))
+        return target == instance.FIGHT_FAIL and outcome == "failure"
+
+    def click(target, *_args, **_kwargs):
+        if target == "开始挑战":
+            state["starts"].append(state["selected"])
+            state["power"] -= 10 * state["selected"]
+        elif str(target).endswith("/guide/plus.png"):
+            state["selected"] += click_delta
+            state["clicks"] += 1
         return True
-    def policy():
-        if forbid_dismantle: raise PermissionError('controller forbids dismantle')
-    def forbidden(*args, **kwargs): raise AssertionError('forbidden business branch')
-    env = dict(cfg=cfg, auto=Auto(), re=re,
-        log=SimpleNamespace(**{key: lambda *a, **k: None for key in ('hr', 'info', 'warning', 'error')}),
-        time=SimpleNamespace(sleep=lambda _: None, monotonic=now),
-        screen=SimpleNamespace(change_to=lambda *a: None, wait_for_screen_change=lambda *a: None),
-        Character=SimpleNamespace(borrow=lambda: None), Relicset=SimpleNamespace(run=decompose, assert_dismantle_policy=policy),
-        Base=SimpleNamespace(send_notification_with_screenshot=lambda *a: None),
-        NotificationLevel=SimpleNamespace(ERROR='error'), Team=SimpleNamespace(change_to=forbidden),
-        BuildTarget=SimpleNamespace(get_target_instance=forbidden),
-        WeeklyRelicCleanup=SimpleNamespace(run=forbidden), Date=SimpleNamespace(is_weekly_day_due=forbidden))
-    root = Path(__file__).parents[2]
-    for name in ('Instance', 'Power'):
-        path = root / 'tasks/power' / (name.lower() + '.py')
-        node = next(n for n in ast.parse(path.read_text(encoding='utf-8')).body
-                    if isinstance(n, ast.ClassDef) and n.name == name)
-        exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), 'exec'), env)
-    return env['Power'], state
+
+    auto = SimpleNamespace(find_element=find, click_element=click, click_element_with_pos=click,
+        get_single_line_text=lambda **kwargs: misread if misread is not None else "挑战次数"+str(state["selected"]),
+        take_screenshot=lambda **kwargs: (Image.new("RGB", (128, 40)), None, None))
+    frame_ocr = SimpleNamespace(recognize_multi_lines=lambda frame: [([[0, 0]], (str(state["power"])+"/300", .99))])
+
+    def run():
+        with pytest.MonkeyPatch.context() as m:
+            for mod in (owner, instance):
+                m.setattr(mod, "auto", auto)
+                m.setattr(mod, "cfg", cfg)
+                m.setattr(mod, "screen", Mock())
+            m.setattr(instance, "time", SimpleNamespace(sleep=sleep, monotonic=lambda: state["clock"]))
+            m.setattr(instance, "ENTRY_TIMEOUT", 2)
+            m.setattr(instance, "BATTLE_TIMEOUT", 2)
+            m.setattr(instance, "battle_speed_visible", lambda _: False)
+            m.setattr(instance, "game_option_enabled", lambda *args: False)
+            m.setattr(readout, "ocr", frame_ocr)
+            m.setattr(owner, "save_reading", Mock())
+            m.setattr(owner, "supplement", Mock(side_effect=AssertionError("supplement called")))
+            m.setattr(owner.Instance, "prepare_instance", lambda *args: True)
+            m.setattr(owner.Instance, "heal_teams", Mock())
+            m.setattr(owner.Instance, "select_world_team", Mock())
+            m.setattr(instance.Relicset, "run", Mock(side_effect=AssertionError("dismantle called")))
+            if forbid_dismantle:
+                m.setenv("MARCH7TH_FORBID_DISMANTLE", "1")
+            return owner.Power.run_plan_only()
+    return SimpleNamespace(run_plan_only=run), state
 
 
 class NativeBoundTests(unittest.TestCase):
@@ -104,17 +112,20 @@ class NativeBoundTests(unittest.TestCase):
         self.assertEqual([3], state['starts'])
 
     def test_unknown_result_keeps_single_invocation(self):
-        for outcome in ('failure', 'timeout'):
+        for outcome in ('failure', 'timeout', 'stale', 'disconnect'):
             power, state = chain(outcome=outcome)
             with self.assertRaises(RuntimeError): power.run_plan_only()
             self.assertEqual([3], state['starts'])
 
-    def test_ordinary_power_bag_full_cannot_decompose_or_retry(self):
-        power, state = chain(outcome='bag-full')
-        with self.assertRaises(PermissionError):
-            power.process('拟造花萼（金）', '回忆之蕾', planned_attempts=3)
-        self.assertEqual([3], state['starts'])
-        self.assertEqual(0, state['decomposition'])
+    def test_ordinary_power_bag_full_rejects_before_confirmation(self):
+        from tasks.power import instance
+        with pytest.MonkeyPatch.context() as changes:
+            changes.setenv("MARCH7TH_FORBID_DISMANTLE", "1")
+            display = Mock()
+            changes.setattr(instance, "auto", display)
+            with self.assertRaises(PermissionError):
+                instance.Instance.clean_full_bag()
+            self.assertEqual(display.mock_calls, [])
 
     def test_insufficient_resource_does_not_partially_spend(self):
         for available in (0, 5, 10, 20, 29):

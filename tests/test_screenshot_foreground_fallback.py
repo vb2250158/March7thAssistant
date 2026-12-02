@@ -9,13 +9,13 @@ import pytest
 
 
 def load_screenshot(monkeypatch, *, background=True, foreground=101):
-    source = Path(__file__).resolve().parents[1] / "module/automation/screenshot.py"
-    tree = ast.parse(source.read_text(encoding="utf-8"))
-    cls = next(node for node in tree.body if isinstance(node, ast.ClassDef))
-    namespace = {"cfg": SimpleNamespace(cloud_game_enable=False,
-                                       use_background_screenshot=background)}
-    exec(compile(ast.Module(body=[cls], type_ignores=[]), str(source), "exec"), namespace)
-    screenshot = namespace["Screenshot"]
+    from module.automation import screenshot as module
+    from module.automation import input_base
+    monkeypatch.setattr(module, "cfg", SimpleNamespace(game_title_name="game", use_background_screenshot=background))
+    monkeypatch.setattr(module, "get_control_backend", lambda config: "local")
+    monkeypatch.setattr(input_base, "background_enabled", lambda config: False)
+    screenshot = type("IsolatedScreenshot", (module.Screenshot,), {})
+    monkeypatch.setattr(module, "Screenshot", screenshot)
     window = SimpleNamespace(_hWnd=101)
     screenshot.get_window = Mock(return_value=window)
     screenshot.get_window_region = Mock(return_value=(20, 30, 1920, 1080))

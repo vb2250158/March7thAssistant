@@ -19,20 +19,30 @@ class BoundedPlanTests(unittest.TestCase):
         cfg.get_value=lambda key,default=None:getattr(cfg,key,default)
         cfg.set_value=lambda key,value:setattr(cfg,key,value)
         state={'power':power,'calls':[],'reads':0}
-        def run(kind,name,attempts,runs,**kwargs):
-            state['calls'].append((attempts,runs))
-            # Conservatively model lost observations after consumption. A failed
-            # return cannot be assumed to mean no battle consumed resources.
-            state['power']-=10*attempts*runs
-            return outcome
-        log=SimpleNamespace(**{key:lambda *args:None for key in ('hr','info','warning','error')})
-        env={'cfg':cfg,'log':log,'Instance':SimpleNamespace(run=run,validate_instance=lambda *args:True)}
+        from tasks.power.policy import INSTANCE_LIMITS, PowerError, SupportDemand
+        from unittest.mock import Mock
+        selected = []
+        def select(count):
+            selected.append(count)
+            return True
+        def start(*args, **kwargs):
+            self.assertTrue(kwargs['bounded'])
+            state['calls'].append((selected[-1], 1))
+            state['power'] -= selected[-1] * 10
+        log = Mock()
+        instance = SimpleNamespace(prepare_instance=lambda *args: True,
+            set_bounded_challenge_count=select, start_instance=start,
+            wait_fight=lambda *, bounded: bounded and outcome, complete_run=lambda kind: None)
+        env = dict(cfg=cfg, log=log, Instance=instance, INSTANCE_LIMITS=INSTANCE_LIMITS,
+                   SupportDemand=SupportDemand, PowerError=PowerError, save_reading=Mock())
         exec(compile(ast.fix_missing_locations(ast.Module(body=[cls],type_ignores=[])),str(path),'exec'),env)
-        klass=env['Power']
-        def get():state['reads']+=1;return state['power']
-        klass.get=staticmethod(get)
-        klass.preprocess=staticmethod(lambda:(_ for _ in ()).throw(AssertionError('preprocess called')))
-        klass.run_weekly_relic_cleanup=staticmethod(lambda:(_ for _ in ()).throw(AssertionError('cleanup called')))
+        klass = env['Power']
+        def get(*, use_supplement):
+            self.assertFalse(use_supplement)
+            state['reads'] += 1
+            return state['power']
+        klass.get = staticmethod(get)
+        klass.run_weekly_relic_cleanup = staticmethod(Mock(side_effect=AssertionError('cleanup called')))
         return klass,cfg,state
 
     def test_three_requests_do_not_clear_extra_power(self):
@@ -95,10 +105,13 @@ class BoundedPlanTests(unittest.TestCase):
         self.assertEqual(cfg.power_plan,[['拟造花萼（金）','回忆之蕾',3]])
         self.assertEqual(state['calls'],[(3,1)])
 
-    def test_existing_process_retry_default_is_unchanged(self):
-        power,_,state=self.load(outcome=False)
-        self.assertEqual(power.process('拟造花萼（金）','回忆之蕾',planned_attempts=3),0)
-        self.assertEqual(len(state['calls']),3)
+    def test_ordinary_process_uses_the_upstream_batch_engine(self):
+        power, _, _ = self.load()
+        from unittest.mock import Mock
+        power._run_instance = Mock(return_value=iter([2, 1]))
+        self.assertEqual(power.process('拟造花萼（金）','回忆之蕾',planned_attempts=3),3)
+        power._run_instance.assert_called_once_with('拟造花萼（金）','回忆之蕾',3,
+                                                      support=None, immersifier_only=False)
 
     def test_cli_definition_and_dispatch_are_present(self):
         source=Path(__file__).parents[2]
