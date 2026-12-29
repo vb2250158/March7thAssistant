@@ -44,8 +44,17 @@ class ActivityManager:
             self._finish()
             return True
 
-        result = run_steps((name, action) for activity_name in activity_names
-                           for name, action in self.activity_functions.items() if name in activity_name)
+        # 普通名也会匹配带 300% 的活动。每轮按首次出现的顺序，只执行命中的完整名称。
+        selected = {}
+        for activity_name in activity_names:
+            for name, action in self.activity_functions.items():
+                if name not in activity_name:
+                    continue
+                key = name.removesuffix("300%")
+                if key not in selected or len(name) > len(selected[key][0]):
+                    selected[key] = (name, action)
+
+        result = run_steps(selected.values())
         self._finish()
         return result
 
