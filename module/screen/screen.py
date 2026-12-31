@@ -30,7 +30,7 @@ from module.config.platform import (
 )
 from module.localization import get_raw_instance_names, tr
 from module.ocr import ocr
-from utils.memory_diagnostics import recent_allocation_failure
+from utils.memory_diagnostics import low_windows_commit, recent_allocation_failure
 from utils.pause import pause_ctl
 
 
@@ -641,11 +641,10 @@ class Screen(metaclass=SingletonMeta):
 
             import psutil
             mem = psutil.virtual_memory()
-            # 本地游戏可能在可用物理内存仍充足时分配失败，先复用低内存时的串行识别。
-            limited = mem.available <= 2 * 1024**3 or (
-                not touch and recent_allocation_failure() and get_control_backend(cfg) == "local"
-            )
-            if len(target_map) > 1 and not limited:
+            parallel = len(target_map) > 1 and mem.available > 2 * 1024**3
+            if parallel and not touch and get_control_backend(cfg) == "local":
+                parallel = not recent_allocation_failure() and not low_windows_commit()
+            if parallel:
                 executor = ThreadPoolExecutor(max_workers=min(len(target_map), os.cpu_count() or 4, 8))
                 try:
                     futures = [executor.submit(find_screen, name, screen) for name, screen in target_map.items()]

@@ -137,3 +137,16 @@ def test_allocation_cooldown_uses_last_failure_across_steps(monkeypatch):
     assert memory.recent_allocation_failure()
     clock.monotonic.return_value = 38.1
     assert not memory.recent_allocation_failure()
+
+
+def test_windows_commit_pressure_does_not_record_an_allocation_failure(monkeypatch):
+    gib = 1024**3
+    query = Mock(side_effect=[(25 * gib, 26 * gib), (25 * gib, 26 * gib + 1),
+                              (gib, gib), OSError(), (0, 0), (gib + 1, gib)])
+    monkeypatch.setattr(memory, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(memory, "_windows_commit", query)
+    assert [memory.low_windows_commit() for _ in range(6)] == [True, False, True, False, False, False]
+    assert not memory.recent_allocation_failure()
+    monkeypatch.setattr(memory, "sys", SimpleNamespace(platform="linux"))
+    assert not memory.low_windows_commit()
+    assert query.call_count == 6

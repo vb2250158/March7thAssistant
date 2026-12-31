@@ -1,8 +1,9 @@
-"""仅在内存告警或分配失败时按需采集本机资源，不记录进程列表和文件路径。"""
+"""界面识别按需检查提交余量，完整资源快照只用于内存告警和分配失败。"""
 import os
 import sys
 import threading
 import time
+from functools import cache
 
 
 class _Reports:
@@ -22,8 +23,8 @@ _EXIT_WINDOW = 30
 _ALLOCATION_COOLDOWN = 30
 
 
-def _windows_commit():
-    """GetPerformanceInfo 的提交量和上限以页为单位，不能用分页文件用量替代。"""
+@cache
+def _performance_info_type():
     import ctypes
     from ctypes import c_size_t, wintypes
 
@@ -38,10 +39,30 @@ def _windows_commit():
             ("ThreadCount", wintypes.DWORD),
         ]
 
+    return PerformanceInfo
+
+
+def _windows_commit():
+    """GetPerformanceInfo 的提交量和上限以页为单位，不能用分页文件用量替代。"""
+    import ctypes
+
+    PerformanceInfo = _performance_info_type()
     info = PerformanceInfo()
     if not ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(info), ctypes.sizeof(info)):
         raise ctypes.WinError()
     return info.CommitTotal * info.PageSize, info.CommitLimit * info.PageSize
+
+
+def low_windows_commit():
+    """只影响本次并发决策，读取失败时沿用原有的物理内存和分配失败判断。"""
+    if sys.platform != "win32":
+        return False
+    try:
+        used, limit = _windows_commit()
+        # 八路 1080p 模板匹配的额外提交峰值约 880 MiB。
+        return limit > 0 and 0 <= used <= limit and limit - used <= 1024**3
+    except Exception:
+        return False
 
 
 def _game_rss():

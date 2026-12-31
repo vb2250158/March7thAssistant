@@ -145,6 +145,41 @@ def test_screen_detection_after_allocation_failure(detection, monkeypatch, backe
     assert pool.called is parallel
 
 
+def test_windows_commit_pressure_only_serializes_local_matching_while_low(detection, monkeypatch):
+    from concurrent import futures
+    from utils import memory_diagnostics as memory
+
+    screen, auto, config = detection
+    auto.take_screenshot = Mock()
+    screen._find_screen_image = lambda item, *args, **kwargs: 0.99 if item is screen.screen_map["menu"] else None
+    monkeypatch.setattr(memory, "_reports", memory._Reports())
+    monkeypatch.setattr(memory, "sys", SimpleNamespace(platform="win32"))
+    query = Mock(return_value=(31 * 1024**3, 32 * 1024**3))
+    monkeypatch.setattr(memory, "_windows_commit", query)
+    pool = Mock(wraps=futures.ThreadPoolExecutor)
+    monkeypatch.setattr(futures, "ThreadPoolExecutor", pool)
+
+    def detect(parallel, candidates=None):
+        screen._reset_screen_state()
+        pool.reset_mock()
+        assert screen.get_current_screen(autotry=False, max_retries=1, candidate_screens=candidates)
+        assert screen.current_screen == "menu"
+        assert pool.called is parallel
+
+    detect(True)  # 触屏
+    config.control_backend, config.ui_profile = "cloud", "pc_1080"
+    detect(True)
+    config.control_backend = "local"
+    detect(False, ["menu"])
+    query.assert_not_called()
+    detect(False)
+    query.return_value = (24 * 1024**3, 32 * 1024**3)
+    detect(True)
+    query.side_effect = OSError()
+    detect(True)
+    assert query.call_count == 3
+
+
 @pytest.mark.parametrize("backend, profile, level", [
     ("adb", "touch_720", "debug"),
     ("local", "pc_1080", "error"),
