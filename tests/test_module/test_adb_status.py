@@ -31,11 +31,11 @@ def workdir(isolated_layout, monkeypatch):
     return isolated_layout
 
 
-def wait_for_running(timeout=3):
+def wait_for_running(timeout=3, *, expected=None):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         status = adb_status.read_adb_run_status()
-        if status is not None and status.phase == "running":
+        if status is not None and status.phase == "running" and (expected is None or status.runtime == expected):
             return status
         time.sleep(0.01)
     pytest.fail("没有收到实时 ADB 运行状态")
@@ -176,7 +176,7 @@ def test_manual_action_survives_cleanup_without_changing_the_error(action, sampl
             if not sampled:
                 raise error
             controller.status = replace(controller.status, error_code=error.code, error_message=str(error), manual_action=action)
-            assert wait_for_running().runtime.manual_action == action
+            assert wait_for_running(expected=controller.status).runtime.manual_action == action
     assert adb_status.read_adb_run_status().runtime.manual_action == action
     session.finish(runs.EXIT_FAILED)
     runtime = adb_status.read_adb_run_status().runtime
