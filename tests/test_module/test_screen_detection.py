@@ -116,6 +116,35 @@ def test_read_only_unknown_screen_uses_debug_for_all_backends(detection, backend
     screen.logger.error.assert_any_call("无法识别当前游戏界面")
 
 
+@pytest.mark.parametrize("backend, profile, parallel", [
+    ("local", "pc_1080", False),
+    ("cloud", "pc_1080", True),
+    ("adb", "touch_720", True),
+])
+def test_screen_detection_after_allocation_failure(detection, monkeypatch, backend, profile, parallel):
+    from concurrent import futures
+    from utils import memory_diagnostics as memory
+
+    screen, auto, config = detection
+    config.control_backend, config.ui_profile = backend, profile
+    auto.take_screenshot = Mock()
+
+    def match(definition, *args, **kwargs):
+        return 0.99 if definition is screen.screen_map["menu"] else None
+
+    screen._find_screen_image = match
+    monkeypatch.setattr(memory, "_reports", memory._Reports())
+    monkeypatch.setattr(memory, "_snapshot", Mock(return_value="测试快照"))
+    pool = Mock(wraps=futures.ThreadPoolExecutor)
+    monkeypatch.setattr(futures, "ThreadPoolExecutor", pool)
+    memory.report_memory(Mock(), "图片匹配", error=MemoryError())
+    memory.reset_memory_context()
+
+    assert screen.get_current_screen(autotry=False, max_retries=1)
+    assert screen.current_screen == "menu"
+    assert pool.called is parallel
+
+
 @pytest.mark.parametrize("backend, profile, level", [
     ("adb", "touch_720", "debug"),
     ("local", "pc_1080", "error"),

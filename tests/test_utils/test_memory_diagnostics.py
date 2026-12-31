@@ -116,3 +116,24 @@ def test_exit_hint_uses_latest_failure_even_when_snapshot_throttled(monkeypatch)
     memory.report_memory(Mock(), "OCR", error=MemoryError())
     memory.reset_memory_context()
     assert memory.game_exit_message() == original
+
+
+def test_allocation_cooldown_uses_last_failure_across_steps(monkeypatch):
+    clock = SimpleNamespace(monotonic=Mock(return_value=0))
+    monkeypatch.setattr(memory, "time", clock)
+    snapshot = Mock(return_value="测试快照")
+    monkeypatch.setattr(memory, "_snapshot", snapshot)
+    memory.report_memory(Mock(), "OCR")
+    memory.report_memory(Mock(), "图片匹配", error=ValueError("bad shape"))
+    assert not memory.recent_allocation_failure()
+
+    memory.report_memory(Mock(), "图片匹配", error=MemoryError())
+    clock.monotonic.return_value = 8
+    memory.report_memory(Mock(), "图片匹配", error=RuntimeError("cv::OutOfMemoryError"))
+    assert snapshot.call_count == 2  # 低内存告警和首次失败各一次
+    memory.reset_memory_context()
+    assert "申请内存失败" not in memory.game_exit_message()
+    clock.monotonic.return_value = 38
+    assert memory.recent_allocation_failure()
+    clock.monotonic.return_value = 38.1
+    assert not memory.recent_allocation_failure()

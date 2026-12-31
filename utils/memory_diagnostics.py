@@ -13,11 +13,13 @@ class _Reports:
         self.last_warning = None
         self.last_failure = None
         self.recent_failure = None
+        self.last_allocation_failure = None
 
 
 _reports = _Reports()
 _INTERVAL = 60
 _EXIT_WINDOW = 30
+_ALLOCATION_COOLDOWN = 30
 
 
 def _windows_commit():
@@ -123,10 +125,11 @@ def report_memory(logger, source, *, error=None):
         if error is not None and not is_allocation_error(error):
             return
         last = "last_failure" if error is not None else "last_warning"
-        now = time.monotonic()
         with _reports.lock:
+            now = time.monotonic()
             if error is not None:
                 _reports.recent_failure = (now, source)
+                _reports.last_allocation_failure = now
             previous = getattr(_reports, last)
             if previous is not None and 0 <= now - previous < _INTERVAL:
                 return
@@ -135,6 +138,13 @@ def report_memory(logger, source, *, error=None):
         logger.warning(f"{source} {reason}，资源快照：{_snapshot()}")
     except Exception:
         pass
+
+
+def recent_allocation_failure():
+    """切换任务只清理错误提示。进程内降载从最后一次实际分配失败算起，不受快照限频影响。"""
+    with _reports.lock:
+        last = _reports.last_allocation_failure
+        return last is not None and 0 <= time.monotonic() - last <= _ALLOCATION_COOLDOWN
 
 
 def reset_memory_context():
